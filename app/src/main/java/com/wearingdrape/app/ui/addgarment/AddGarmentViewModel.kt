@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.wearingdrape.app.R
 import com.wearingdrape.app.WearingDrapeApp
 import com.wearingdrape.app.data.FilePhotoDataSource
 import com.wearingdrape.app.data.GarmentGeneral
@@ -35,7 +36,6 @@ data class AddGarmentUiState(
 class AddGarmentViewModel(
     private val app: Application,
     private val repository: GarmentRepository,
-    private val photos: FilePhotoDataSource,
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(AddGarmentUiState())
@@ -45,6 +45,8 @@ class AddGarmentViewModel(
     val fitsByGeneral get() = repository.fitsByGeneral
     /** Paleta predefinida del picker de color (FR-011, solo hex). */
     val colorOptions get() = repository.colorOptions
+
+    fun createCameraCaptureUri(): Uri = repository.createCameraCaptureUri()
 
     fun specificsForCurrent(): List<String> {
         val general = GarmentGeneral.fromKey(_uiState.value.generalKey) ?: return emptyList()
@@ -91,11 +93,11 @@ class AddGarmentViewModel(
             var fit = current.fit
             if (specific.isNotBlank() && specific !in allowedSpecifics) {
                 specific = ""
-                notice = app.getString(com.wearingdrape.app.R.string.general_reset_specific)
+                notice = app.getString(R.string.general_reset_specific)
             }
             if (fit.isNotBlank() && allowedFits.isNotEmpty() && fit !in allowedFits) {
                 fit = ""
-                val fitNotice = app.getString(com.wearingdrape.app.R.string.general_reset_fit)
+                val fitNotice = app.getString(R.string.general_reset_fit)
                 notice = if (notice == null) fitNotice else "$notice $fitNotice"
             }
             current.copy(
@@ -110,7 +112,7 @@ class AddGarmentViewModel(
 
     fun onPhotoPick(uri: Uri?) {
         if (uri == null) return
-        when (val v = photos.validate(uri)) {
+        when (val v = repository.validatePhoto(uri)) {
             is FilePhotoDataSource.Validation.Ok -> _uiState.update {
                 it.copy(photoUri = uri, fieldErrors = it.fieldErrors.copy(photo = null))
             }
@@ -119,6 +121,10 @@ class AddGarmentViewModel(
                 it.copy(fieldErrors = it.fieldErrors.copy(photo = v.message))
             }
         }
+    }
+
+    fun onClearPhoto() = _uiState.update {
+        it.copy(photoUri = null, fieldErrors = it.fieldErrors.copy(photo = null))
     }
 
     fun consumeGeneralNotice() = _uiState.update { it.copy(generalChangeNotice = null) }
@@ -155,7 +161,6 @@ class AddGarmentViewModel(
                     return AddGarmentViewModel(
                         app = app,
                         repository = wda.garmentRepository,
-                        photos = FilePhotoDataSource(app),
                     ) as T
                 }
             }

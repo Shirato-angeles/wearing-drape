@@ -12,4 +12,10 @@ interface GarmentDao {
 
     @Query("SELECT * FROM garments ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<GarmentEntity>>
+
+    @Query("SELECT * FROM garments WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): GarmentEntity?
+
+    @Query("DELETE FROM garments WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }

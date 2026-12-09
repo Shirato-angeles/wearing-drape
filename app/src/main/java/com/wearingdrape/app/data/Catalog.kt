@@ -6,11 +6,11 @@ package com.wearingdrape.app.data
  * Las prendas guardan strings snapshot ([GarmentEntity.specific] / `fit`),
  * no FKs al catálogo: agregar opciones aquí nunca modifica prendas guardadas.
  */
-enum class GarmentGeneral(val key: String) {
-    SUPERIOR("SUPERIOR"),
-    INFERIOR("INFERIOR"),
-    CALZADO("CALZADO"),
-    ACCESORIO("ACCESORIO");
+enum class GarmentGeneral(val key: String, val displayLabel: String) {
+    SUPERIOR("SUPERIOR", "Superior"),
+    INFERIOR("INFERIOR", "Inferior"),
+    CALZADO("CALZADO", "Calzado"),
+    ACCESORIO("ACCESORIO", "Accesorio");
 
     companion object {
         fun fromKey(key: String?): GarmentGeneral? =
@@ -57,3 +57,39 @@ val colorOptions: List<String> = listOf(
     "#FFEB3B",
     "#7B1FA2",
 )
+
+/** Etiquetas amigables en UI para cada hex de la paleta (no se persisten). */
+val colorLabelByHex: Map<String, String> = mapOf(
+    "#000000" to "Negro",
+    "#FFFFFF" to "Blanco",
+    "#9E9E9E" to "Gris",
+    "#1E3A8A" to "Azul marino",
+    "#29B6F6" to "Azul cielo",
+    "#D32F2F" to "Rojo",
+    "#2E7D32" to "Verde",
+    "#F5F5DC" to "Beige",
+    "#795548" to "Café",
+    "#F48FB1" to "Rosa",
+    "#FFEB3B" to "Amarillo",
+    "#7B1FA2" to "Morado",
+)
+
+/** Ocasiones / estilos disponibles en Estudio IA. */
+enum class OutfitOccasion(
+    val key: String,
+    val label: String,
+    val tagline: String,
+) {
+    CASUAL("CASUAL", "Casual", "Relajado para el día a día"),
+    STREETWEAR("STREETWEAR", "Urbano", "Siluetas amplias y actitud"),
+    WORK("WORK", "Trabajo", "Pulido, limpio y versátil"),
+    DATE_NIGHT("DATE_NIGHT", "Cita / Noche", "Contraste y presencia"),
+    SPORT("SPORT", "Deportivo", "Cómodo y en movimiento"),
+    LAYERED("LAYERED", "Frío / Capas", "Abrigo con balance"),
+    ;
+
+    companion object {
+        fun fromKey(key: String?): OutfitOccasion =
+            entries.firstOrNull { it.key == key } ?: CASUAL
+    }
+}

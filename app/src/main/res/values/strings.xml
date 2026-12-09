@@ -1,31 +1,82 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">wearing-drape</string>
-    <!-- 001: closet / agregar prenda -->
-    <string name="closet_empty">aún no hay prendas</string>
+
+    <!-- Navegación principal -->
+    <string name="nav_closet">Armario</string>
+    <string name="nav_stylist">Estudio IA</string>
+    <string name="nav_outfits">Outfits</string>
+
+    <!-- Closet -->
+    <string name="closet_title">Mi Armario</string>
+    <string name="closet_subtitle">Organiza tus prendas y combínalas</string>
+    <string name="closet_empty">Aún no hay prendas en esta vista</string>
+    <string name="closet_empty_hint">Agrega tu primera prenda con cámara o galería para empezar a armar outfits.</string>
+    <string name="closet_search_hint">Buscar por nombre, tipo o fit…</string>
     <string name="tab_all">Todas</string>
     <string name="add_garment">Agregar prenda</string>
-    <string name="garment_saved">Prenda guardada</string>
-    <string name="image_unavailable">imagen no disponible</string>
-    <string name="pick_photo">Elegir foto</string>
+    <string name="garment_saved">Prenda guardada en tu armario</string>
+    <string name="garment_deleted">Prenda eliminada</string>
+    <string name="image_unavailable">Sin imagen</string>
+    <string name="use_in_outfit">Armar outfit con esto</string>
+    <string name="delete_garment">Eliminar</string>
+    <string name="delete_garment_confirm_title">Eliminar prenda</string>
+    <string name="delete_garment_confirm_msg">Se borrará esta prenda y su foto del dispositivo.</string>
+
+    <!-- Agregar prenda -->
+    <string name="add_garment_title">Nueva prenda</string>
+    <string name="pick_photo">Galería</string>
+    <string name="take_photo">Tomar foto</string>
+    <string name="change_photo">Cambiar foto</string>
+    <string name="remove_photo">Quitar</string>
+    <string name="photo_section_title">Foto de la prenda</string>
+    <string name="photo_section_hint">Captura una foto ahora o elige una de tu galería</string>
     <string name="field_name">Nombre</string>
+    <string name="field_name_hint">Ej. Camiseta boxy blanca</string>
     <string name="field_general">Tipo general</string>
     <string name="field_specific">Tipo específico</string>
-    <string name="field_color">Color</string>
-    <string name="field_fit_optional">Fit (opcional)</string>
+    <string name="field_color">Color principal</string>
+    <string name="field_fit_optional">Fit o caída (opcional)</string>
     <string name="field_notes_optional">Observaciones (opcional)</string>
-    <string name="general_superior">prenda superior</string>
-    <string name="general_inferior">prenda inferior</string>
-    <string name="general_calzado">calzado</string>
-    <string name="general_accesorio">accesorio</string>
+    <string name="field_notes_hint">Ej. Va bien con cinturón café, tela gruesa…</string>
+    <string name="general_superior">Superior</string>
+    <string name="general_inferior">Inferior</string>
+    <string name="general_calzado">Calzado</string>
+    <string name="general_accesorio">Accesorio</string>
     <string name="choose_general_first">Elige primero el tipo general</string>
-    <string name="no_options_for_group">aún no hay opciones para este grupo</string>
+    <string name="no_options_for_group">Aún no hay opciones para este grupo</string>
     <string name="save_garment">Guardar prenda</string>
     <string name="cancel">Cancelar</string>
     <string name="cancel_title">Descartar cambios</string>
-    <string name="cancel_message">los cambios se perderán</string>
+    <string name="cancel_message">Los cambios no guardados se perderán.</string>
     <string name="discard_changes">Descartar</string>
     <string name="keep_editing">Seguir editando</string>
     <string name="general_reset_specific">Se limpió el tipo específico porque no pertenece a este grupo.</string>
     <string name="general_reset_fit">Se limpió el fit porque no es de este grupo.</string>
+
+    <!-- Estudio IA / Armador de outfits -->
+    <string name="stylist_title">Estudio IA</string>
+    <string name="stylist_subtitle">Combina prendas del armario o toma una foto rápida</string>
+    <string name="stylist_mode_closet">Escoger ropa</string>
+    <string name="stylist_mode_photo">Desde foto</string>
+    <string name="stylist_occasion_label">Ocasión o vibe</string>
+    <string name="stylist_prompt_label">¿Qué buscas hoy? (opcional)</string>
+    <string name="stylist_prompt_hint">Ej. algo cómodo en tonos neutros, estilo urbano…</string>
+    <string name="stylist_pick_anchor">Elige prendas base (opcional)</string>
+    <string name="stylist_pick_anchor_hint">Si no eliges ninguna, la IA arma un look completo desde cero.</string>
+    <string name="stylist_generate">Armar outfit con IA</string>
+    <string name="stylist_regenerate">Otra combinación</string>
+    <string name="stylist_save_outfit">Guardar look</string>
+    <string name="stylist_outfit_saved">Look guardado en Outfits</string>
+    <string name="stylist_save_to_closet_toggle">Guardar también esta prenda en mi armario</string>
+    <string name="stylist_quick_photo_title">Foto de la prenda a combinar</string>
+    <string name="stylist_quick_photo_hint">Toma una foto o súbela para combinarla con tu armario</string>
+    <string name="stylist_swap_piece">Cambiar</string>
+
+    <!-- Outfits guardados -->
+    <string name="outfits_title">Mis Outfits</string>
+    <string name="outfits_subtitle">Tus combinaciones guardadas</string>
+    <string name="outfits_empty">Todavía no has guardado outfits</string>
+    <string name="outfits_empty_hint">Ve a Estudio IA para generar tu primera combinación o armar una desde una foto.</string>
+    <string name="outfit_deleted">Outfit eliminado</string>
 </resources>

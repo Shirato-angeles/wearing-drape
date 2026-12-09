@@ -50,7 +50,7 @@ sealed interface SaveResult {
 }
 
 /**
- * Único punto de entrada a Data (constitución II).
+ * Único punto de entrada a Data para prendas (constitución II).
  *
  * Valida obligatorios + coherencia general→específico/fit contra el catálogo
  * (FR-004/FR-005/FR-006, SC-002/SC-004) y hace guardado atómico:
@@ -72,6 +72,15 @@ class GarmentRepository(
 
     /** Resuelve una ruta relativa a fichero absoluto (null si no existe). */
     fun photoFile(relativePath: String?): java.io.File? = photos.resolve(relativePath)
+
+    /** Prepara un URI seguro para captura de foto con cámara. */
+    fun createCameraCaptureUri(): Uri = photos.createCameraCaptureUri()
+
+    /** Valida un URI de imagen (normalizando primero capturas de cámara de alta res). */
+    fun validatePhoto(uri: Uri): FilePhotoDataSource.Validation {
+        photos.normalizeCameraCaptureIfNeeded(uri)
+        return photos.validate(uri)
+    }
 
     suspend fun save(
         name: String,
@@ -95,7 +104,7 @@ class GarmentRepository(
         var photoError: String? = null
         var photoExt: String? = null
         if (photoUri != null) {
-            when (val v = photos.validate(photoUri)) {
+            when (val v = validatePhoto(photoUri)) {
                 is FilePhotoDataSource.Validation.Ok -> photoExt = v.ext
                 is FilePhotoDataSource.Validation.Rejected -> photoError = v.message
             }
@@ -137,9 +146,6 @@ class GarmentRepository(
         )
         if (errors.hasErrors) return SaveResult.Rejected(errors)
 
-        // Grupo sin opciones en catálogo: el selector muestra estado vacío
-        // ("aún no hay opciones para este grupo") en vez de fallar; aquí el
-        // guardado solo llega si el selector aportó un valor válido.
         checkNotNull(general)
 
         var copiedPath: String? = null
@@ -165,5 +171,11 @@ class GarmentRepository(
             copiedPath?.let { photos.delete(it) }
             throw e
         }
+    }
+
+    suspend fun delete(id: Long) {
+        val existing = dao.getById(id) ?: return
+        dao.deleteById(id)
+        existing.photoPath?.let { photos.delete(it) }
     }
 }
