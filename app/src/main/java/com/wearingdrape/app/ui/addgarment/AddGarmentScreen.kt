@@ -123,6 +123,13 @@ fun AddGarmentScreen(
         }
     }
 
+    state.aiAnalysisNotice?.let { notice ->
+        LaunchedEffect(notice) {
+            snackbarHostState.showSnackbar(notice)
+            viewModel.consumeAiAnalysisNotice()
+        }
+    }
+
     if (showCancelDialog) {
         AlertDialog(
             onDismissRequest = { showCancelDialog = false },
@@ -178,6 +185,7 @@ fun AddGarmentScreen(
             PhotoCaptureCard(
                 photoUri = state.photoUri,
                 errorText = state.fieldErrors.photo,
+                isAnalyzing = state.isAnalyzingPhoto,
                 onTakePhoto = {
                     val uri = viewModel.createCameraCaptureUri()
                     pendingCameraUri = uri
@@ -188,6 +196,7 @@ fun AddGarmentScreen(
                         PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                     )
                 },
+                onAnalyzeWithOllama = viewModel::analyzePhotoWithOllama,
                 onClearPhoto = viewModel::onClearPhoto,
             )
 
@@ -416,8 +425,10 @@ fun AddGarmentScreen(
 private fun PhotoCaptureCard(
     photoUri: Uri?,
     errorText: String?,
+    isAnalyzing: Boolean,
     onTakePhoto: () -> Unit,
     onPickGallery: () -> Unit,
+    onAnalyzeWithOllama: () -> Unit,
     onClearPhoto: () -> Unit,
 ) {
     Surface(
@@ -518,6 +529,32 @@ private fun PhotoCaptureCard(
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.pick_photo))
+                }
+            }
+
+            if (photoUri != null) {
+                androidx.compose.material3.FilledTonalButton(
+                    onClick = onAnalyzeWithOllama,
+                    enabled = !isAnalyzing,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    if (isAnalyzing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Analizando prenda con Ollama…")
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sparkles),
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Autocompletar datos con Ollama")
+                    }
                 }
             }
 

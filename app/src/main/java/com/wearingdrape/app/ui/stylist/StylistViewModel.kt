@@ -10,13 +10,15 @@ import com.wearingdrape.app.data.FilePhotoDataSource
 import com.wearingdrape.app.data.Garment
 import com.wearingdrape.app.data.GarmentGeneral
 import com.wearingdrape.app.data.GarmentRepository
+import com.wearingdrape.app.data.GarmentVisionResult
+import com.wearingdrape.app.data.OllamaConfig
+import com.wearingdrape.app.data.OllamaConnectionResult
 import com.wearingdrape.app.data.OutfitGenerationRequest
 import com.wearingdrape.app.data.OutfitOccasion
 import com.wearingdrape.app.data.OutfitRepository
 import com.wearingdrape.app.data.QuickCapturePiece
 import com.wearingdrape.app.data.SaveResult
 import com.wearingdrape.app.data.SuggestedOutfit
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +31,17 @@ enum class StylistMode {
     CLOSET_PICK,
     QUICK_PHOTO,
 }
+
+data class OllamaSettingsSheetState(
+    val visible: Boolean = false,
+    val enabled: Boolean = true,
+    val baseUrl: String = OllamaConfig.DEFAULT_BASE_URL,
+    val modelName: String = OllamaConfig.DEFAULT_MODEL,
+    val isTesting: Boolean = false,
+    val availableModels: List<String> = emptyList(),
+    val statusMessage: String? = null,
+    val isSuccess: Boolean = false,
+)
 
 data class StylistUiState(
     val mode: StylistMode = StylistMode.CLOSET_PICK,
@@ -44,6 +57,7 @@ data class StylistUiState(
     val saveQuickToCloset: Boolean = false,
     val quickName: String = "",
     val quickError: String? = null,
+    val isAnalyzingQuickPhoto: Boolean = false,
     // Resultado
     val isGenerating: Boolean = false,
     val isSavingLook: Boolean = false,
@@ -51,6 +65,8 @@ data class StylistUiState(
     val suggestion: SuggestedOutfit? = null,
     val swapSlotTarget: GarmentGeneral? = null,
     val snackbarMessage: String? = null,
+    // Ajustes Ollama
+    val ollamaSheet: OllamaSettingsSheetState = OllamaSettingsSheetState(),
 )
 
 class StylistViewModel(
@@ -64,6 +80,10 @@ class StylistViewModel(
     val closetGarments: StateFlow<List<Garment>> =
         garmentRepository.observeGarments()
             .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    val ollamaConfig: StateFlow<OllamaConfig> =
+        outfitRepository.observeOllamaConfig()
+            ?: MutableStateFlow(OllamaConfig()).asStateFlow()
 
     val colorOptions: List<String> get() = garmentRepository.colorOptions
 
@@ -108,7 +128,6 @@ class StylistViewModel(
             if (garment.id in current) {
                 current.remove(garment.id)
             } else {
-                // Máximo 1 prenda ancla por categoría para evitar colisiones
                 val all = closetGarments.value.associateBy { it.id }
                 current.removeAll { id -> all[id]?.generalKey == garment.generalKey }
                 current.add(garment.id)
@@ -127,6 +146,35 @@ class StylistViewModel(
             }
             is FilePhotoDataSource.Validation.Rejected -> _uiState.update {
                 it.copy(quickError = v.message)
+            }
+        }
+    }
+
+    fun analyzeQuickPhotoWithOllama() {
+        val uri = _uiState.value.quickPhotoUri ?: return
+        if (_uiState.value.isAnalyzingQuickPhoto) return
+        _uiState.update { it.copy(isAnalyzingQuickPhoto = true, quickError = null) }
+        viewModelScope.launch {
+            when (val res = garmentRepository.analyzePhotoWithOllama(uri)) {
+                is GarmentVisionResult.Ok -> {
+                    val s = res.suggestion
+                    _uiState.update { cur ->
+                        cur.copy(
+                            isAnalyzingQuickPhoto = false,
+                            quickGeneralKey = s.generalKey ?: cur.quickGeneralKey,
+                            quickSpecific = s.specific.ifBlank { cur.quickSpecific },
+                            quickColor = s.color.ifBlank { cur.quickColor },
+                            quickFit = s.fit,
+                            quickName = cur.quickName.ifBlank { s.name },
+                            snackbarMessage = "Prenda detectada con Ollama",
+                        )
+                    }
+                }
+                is GarmentVisionResult.Error -> {
+                    _uiState.update {
+                        it.copy(isAnalyzingQuickPhoto = false, quickError = res.message)
+                    }
+                }
             }
         }
     }
@@ -164,6 +212,124 @@ class StylistViewModel(
         it.copy(quickName = name.take(60))
     }
 
+    // --- Ajustes de Ollama ---
+
+    fun openOllamaSettings() {
+        val current = ollamaConfig.value
+        _uiState.update {
+            it.copy(
+                ollamaSheet = OllamaSettingsSheetState(
+                    visible = true,
+                    enabled = current.enabled,
+                    baseUrl = current.baseUrl,
+                    modelName = current.modelName,
+                ),
+            )
+        }
+    }
+
+    fun dismissOllamaSettings() {
+        _uiState.update {
+            it.copy(ollamaSheet = it.ollamaSheet.copy(visible = false))
+        }
+    }
+
+    fun onOllamaEnabledChange(enabled: Boolean) {
+        _uiState.update {
+            it.copy(ollamaSheet = it.ollamaSheet.copy(enabled = enabled))
+        }
+    }
+
+    fun onOllamaUrlChange(url: String) {
+        _uiState.update {
+            it.copy(
+                ollamaSheet = it.ollamaSheet.copy(
+                    baseUrl = url,
+                    statusMessage = null,
+                ),
+            )
+        }
+    }
+
+    fun onOllamaModelChange(model: String) {
+        _uiState.update {
+            it.copy(ollamaSheet = it.ollamaSheet.copy(modelName = model))
+        }
+    }
+
+    fun testOllamaConnection() {
+        val sheet = _uiState.value.ollamaSheet
+        if (sheet.isTesting) return
+        _uiState.update {
+            it.copy(
+                ollamaSheet = sheet.copy(
+                    isTesting = true,
+                    statusMessage = null,
+                ),
+            )
+        }
+        viewModelScope.launch {
+            when (val res = outfitRepository.testOllamaConnection(sheet.baseUrl)) {
+                is OllamaConnectionResult.Connected -> {
+                    val models = res.models
+                    val currentModel = _uiState.value.ollamaSheet.modelName
+                    val pickedModel = when {
+                        currentModel in models -> currentModel
+                        models.isNotEmpty() -> models.first()
+                        else -> currentModel
+                    }
+                    _uiState.update {
+                        it.copy(
+                            ollamaSheet = it.ollamaSheet.copy(
+                                isTesting = false,
+                                availableModels = models,
+                                modelName = pickedModel,
+                                isSuccess = true,
+                                statusMessage = if (models.isEmpty()) {
+                                    "Conectado, pero no tienes modelos descargados en Ollama (ejecuta `ollama pull llama3.2-vision`)."
+                                } else {
+                                    "Conectado (${models.size} modelos disponibles)."
+                                },
+                            ),
+                        )
+                    }
+                }
+                is OllamaConnectionResult.Failed -> {
+                    _uiState.update {
+                        it.copy(
+                            ollamaSheet = it.ollamaSheet.copy(
+                                isTesting = false,
+                                isSuccess = false,
+                                statusMessage = res.message,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun saveOllamaSettings() {
+        val sheet = _uiState.value.ollamaSheet
+        outfitRepository.updateOllamaConfig(
+            baseUrl = sheet.baseUrl,
+            modelName = sheet.modelName,
+            enabled = sheet.enabled,
+        )
+        _uiState.update {
+            it.copy(
+                ollamaSheet = sheet.copy(visible = false),
+                snackbarMessage = if (sheet.enabled) {
+                    "Ollama guardado (${sheet.modelName.trim()})"
+                } else {
+                    "Ollama desactivado · Usando motor local"
+                },
+            )
+        }
+    }
+
+    // --- Generación de outfits ---
+
     fun generateOutfit(incrementVariation: Boolean = false) {
         val state = _uiState.value
         if (state.isGenerating) return
@@ -200,7 +366,6 @@ class StylistViewModel(
         }
 
         viewModelScope.launch {
-            delay(380)
             val request = OutfitGenerationRequest(
                 occasion = state.occasion,
                 anchorGarmentIds = if (state.mode == StylistMode.CLOSET_PICK) state.selectedAnchorIds else emptySet(),

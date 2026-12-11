@@ -37,6 +37,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
@@ -99,6 +100,7 @@ fun StylistScreen(
 ) {
     val state by viewModel.uiState.collectAsState()
     val closet by viewModel.closetGarments.collectAsState()
+    val ollamaConfig by viewModel.ollamaConfig.collectAsState()
     val snackbarHostState = remember { SnackbarHostState() }
     var pendingCameraUri by remember { mutableStateOf<Uri?>(null) }
 
@@ -143,6 +145,18 @@ fun StylistScreen(
         )
     }
 
+    if (state.ollamaSheet.visible) {
+        OllamaSettingsBottomSheet(
+            sheet = state.ollamaSheet,
+            onEnabledChange = viewModel::onOllamaEnabledChange,
+            onUrlChange = viewModel::onOllamaUrlChange,
+            onModelChange = viewModel::onOllamaModelChange,
+            onTestConnection = viewModel::testOllamaConnection,
+            onSave = viewModel::saveOllamaSettings,
+            onDismiss = viewModel::dismissOllamaSettings,
+        )
+    }
+
     Scaffold(
         snackbarHost = { SnackbarHost(snackbarHostState) },
     ) { padding ->
@@ -157,6 +171,47 @@ fun StylistScreen(
             EditorialHeader(
                 title = stringResource(R.string.stylist_title),
                 subtitle = stringResource(R.string.stylist_subtitle),
+                trailing = {
+                    Surface(
+                        shape = RoundedCornerShape(999.dp),
+                        color = if (ollamaConfig.enabled) {
+                            MaterialTheme.colorScheme.secondaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.surfaceContainer
+                        },
+                        modifier = Modifier.clickable(onClick = viewModel::openOllamaSettings),
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        ) {
+                            Icon(
+                                painter = painterResource(R.drawable.ic_settings),
+                                contentDescription = "Configurar Ollama",
+                                modifier = Modifier.size(14.dp),
+                                tint = if (ollamaConfig.enabled) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                            Text(
+                                text = if (ollamaConfig.enabled) {
+                                    "Ollama"
+                                } else {
+                                    "Local"
+                                },
+                                style = MaterialTheme.typography.labelMedium,
+                                color = if (ollamaConfig.enabled) {
+                                    MaterialTheme.colorScheme.onSecondaryContainer
+                                } else {
+                                    MaterialTheme.colorScheme.onSurfaceVariant
+                                },
+                            )
+                        }
+                    }
+                },
             )
 
             // Selector de modo: Escoger ropa vs Desde foto
@@ -222,6 +277,7 @@ fun StylistScreen(
                             PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly),
                         )
                     },
+                    onAnalyzeWithOllama = viewModel::analyzeQuickPhotoWithOllama,
                     onGeneralChange = viewModel::onQuickGeneralChange,
                     onSpecificChange = viewModel::onQuickSpecificChange,
                     onColorChange = viewModel::onQuickColorChange,
@@ -286,6 +342,7 @@ fun StylistScreen(
                         onSwapSlot = viewModel::openSwapSlot,
                         onRegenerate = { viewModel.generateOutfit(incrementVariation = true) },
                         onSaveLook = viewModel::saveCurrentOutfit,
+                        onOpenOllamaSettings = viewModel::openOllamaSettings,
                     )
                 }
             }
@@ -416,6 +473,7 @@ private fun QuickPhotoSection(
     colorOptions: List<String>,
     onTakePhoto: () -> Unit,
     onPickGallery: () -> Unit,
+    onAnalyzeWithOllama: () -> Unit,
     onGeneralChange: (String) -> Unit,
     onSpecificChange: (String) -> Unit,
     onColorChange: (String) -> Unit,
@@ -484,6 +542,32 @@ private fun QuickPhotoSection(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(stringResource(R.string.pick_photo))
+                }
+            }
+
+            if (state.quickPhotoUri != null) {
+                FilledTonalButton(
+                    onClick = onAnalyzeWithOllama,
+                    enabled = !state.isAnalyzingQuickPhoto,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(12.dp),
+                ) {
+                    if (state.isAnalyzingQuickPhoto) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Analizando foto con Ollama…")
+                    } else {
+                        Icon(
+                            painter = painterResource(R.drawable.ic_sparkles),
+                            contentDescription = null,
+                            modifier = Modifier.size(17.dp),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Detectar prenda y color con Ollama")
+                    }
                 }
             }
 
@@ -593,6 +677,7 @@ private fun OutfitResultCard(
     onSwapSlot: (GarmentGeneral) -> Unit,
     onRegenerate: () -> Unit,
     onSaveLook: () -> Unit,
+    onOpenOllamaSettings: () -> Unit,
 ) {
     Card(
         shape = RoundedCornerShape(22.dp),
@@ -696,6 +781,30 @@ private fun OutfitResultCard(
                         color = MaterialTheme.colorScheme.onSecondaryContainer,
                         modifier = Modifier.padding(12.dp),
                     )
+                }
+            }
+
+            suggestion.fallbackNotice?.let { notice ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainer,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = notice,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.weight(1f),
+                        )
+                        TextButton(onClick = onOpenOllamaSettings) {
+                            Text("Configurar")
+                        }
+                    }
                 }
             }
 
@@ -907,6 +1016,181 @@ private fun SwapGarmentBottomSheet(
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+private fun OllamaSettingsBottomSheet(
+    sheet: OllamaSettingsSheetState,
+    onEnabledChange: (Boolean) -> Unit,
+    onUrlChange: (String) -> Unit,
+    onModelChange: (String) -> Unit,
+    onTestConnection: () -> Unit,
+    onSave: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val modalState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = modalState,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = 20.dp)
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Text(
+                text = "Conexión con Ollama",
+                style = MaterialTheme.typography.headlineSmall,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Usar Ollama como estilista IA",
+                        style = MaterialTheme.typography.titleMedium,
+                    )
+                    Text(
+                        text = "Si se apaga o falla la conexión, la app usa el motor local.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = sheet.enabled,
+                    onCheckedChange = onEnabledChange,
+                )
+            }
+
+            OutlinedTextField(
+                value = sheet.baseUrl,
+                onValueChange = onUrlChange,
+                label = { Text("URL del servidor Ollama") },
+                placeholder = { Text("http://10.0.2.2:11434") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            FlowRow(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                FilterChip(
+                    selected = sheet.baseUrl.contains("10.0.2.2"),
+                    onClick = { onUrlChange("http://10.0.2.2:11434") },
+                    label = { Text("Emulador (10.0.2.2)") },
+                )
+                FilterChip(
+                    selected = sheet.baseUrl.contains("192.168."),
+                    onClick = { onUrlChange("http://192.168.1.10:11434") },
+                    label = { Text("Red Wi-Fi (192.168.1.x)") },
+                )
+            }
+
+            OutlinedTextField(
+                value = sheet.modelName,
+                onValueChange = onModelChange,
+                label = { Text("Modelo de Ollama") },
+                placeholder = { Text("llama3.2-vision, qwen2.5vl, gemma3, llava…") },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+            )
+
+            OutlinedButton(
+                onClick = onTestConnection,
+                enabled = !sheet.isTesting,
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                if (sheet.isTesting) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Probando conexión…")
+                } else {
+                    Text("Probar conexión y listar modelos")
+                }
+            }
+
+            sheet.statusMessage?.let { msg ->
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = if (sheet.isSuccess) {
+                        MaterialTheme.colorScheme.tertiaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.errorContainer
+                    },
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Text(
+                        text = msg,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (sheet.isSuccess) {
+                            MaterialTheme.colorScheme.onTertiaryContainer
+                        } else {
+                            MaterialTheme.colorScheme.onErrorContainer
+                        },
+                        modifier = Modifier.padding(12.dp),
+                    )
+                }
+            }
+
+            if (sheet.availableModels.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Modelos detectados en tu Ollama",
+                        style = MaterialTheme.typography.labelLarge,
+                    )
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        sheet.availableModels.forEach { model ->
+                            FilterChip(
+                                selected = sheet.modelName == model,
+                                onClick = { onModelChange(model) },
+                                label = { Text(model) },
+                            )
+                        }
+                    }
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                modifier = Modifier.fillMaxWidth(),
+            ) {
+                Text(
+                    text = "Tip: si pruebas desde un celular físico por Wi-Fi, inicia Ollama en tu PC con OLLAMA_HOST=0.0.0.0 y usa la IP local de tu PC (p. ej. http://192.168.1.50:11434). Para analizar fotos usa un modelo con visión como llama3.2-vision, qwen2.5vl, gemma3 o llava.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(12.dp),
+                )
+            }
+
+            Button(
+                onClick = onSave,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(50.dp),
+                shape = RoundedCornerShape(14.dp),
+            ) {
+                Text("Guardar ajustes")
             }
         }
     }

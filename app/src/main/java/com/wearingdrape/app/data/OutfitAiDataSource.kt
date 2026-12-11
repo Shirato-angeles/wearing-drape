@@ -34,7 +34,9 @@ data class SuggestedOutfit(
     val explanation: String,
     val stylingTip: String,
     val missingPieceHint: String? = null,
-    val engineLabel: String = "Motor de estilo local",
+    val engineLabel: String = "Motor local",
+    val isOllamaGenerated: Boolean = false,
+    val fallbackNotice: String? = null,
 )
 
 /**
@@ -202,7 +204,8 @@ class LocalStylistEngine : OutfitAiDataSource {
             explanation = explanation,
             stylingTip = stylingTip,
             missingPieceHint = missingHint,
-            engineLabel = "Estilista IA local · Listo para Gemini",
+            engineLabel = "Motor local",
+            isOllamaGenerated = false,
         )
     }
 
@@ -428,5 +431,179 @@ class LocalStylistEngine : OutfitAiDataSource {
             else ->
                 "Doblar ligeramente las mangas aporta un aire relajado e intencional al conjunto."
         }
+    }
+}
+
+/**
+ * Fuente IA conectada a Ollama (`/api/chat`) con respaldo automático a [LocalStylistEngine].
+ *
+ * Si Ollama está desactivado, apagado o no responde, entrega una sugerencia local
+ * válida sin interrumpir al usuario e informa el motivo en [SuggestedOutfit.fallbackNotice].
+ */
+class OllamaStylistDataSource(
+    private val ollama: OllamaClient,
+    private val fallback: LocalStylistEngine = LocalStylistEngine(),
+) : OutfitAiDataSource {
+
+    override suspend fun suggestOutfit(
+        request: OutfitGenerationRequest,
+        closet: List<Garment>,
+    ): SuggestedOutfit {
+        val cfg = ollama.currentConfig()
+        if (!cfg.enabled) {
+            return fallback.suggestOutfit(request, closet).copy(
+                engineLabel = "Modo local (Ollama desactivado)",
+            )
+        }
+        if (closet.isEmpty() && request.quickPiece == null) {
+            return fallback.suggestOutfit(request, closet)
+        }
+
+        val anchorMap = closet
+            .filter { it.id in request.anchorGarmentIds }
+            .mapNotNull { g -> GarmentGeneral.fromKey(g.generalKey)?.let { it to g } }
+            .toMap()
+
+        val quickSlot = request.quickPiece?.let { GarmentGeneral.fromKey(it.generalKey) }
+
+        val closetJson = org.json.JSONArray().apply {
+            closet.forEach { g ->
+                put(
+                    org.json.JSONObject().apply {
+                        put("id", g.id)
+                        put("nombre", g.name)
+                        put("grupo", g.generalKey)
+                        put("tipo", g.specific)
+                        put("color", "${colorLabelByHex[g.color] ?: g.color} (${g.color})")
+                        if (!g.fit.isNullOrBlank()) put("fit", g.fit)
+                        if (g.notes.isNotBlank()) put("notas", g.notes)
+                    },
+                )
+            }
+        }
+
+        val lockedDescription = buildString {
+            anchorMap.forEach { (slot, g) ->
+                append("- ${slot.key} FIJO: id=${g.id} (${g.name}, ${g.specific}, ${colorLabelByHex[g.color] ?: g.color})\n")
+            }
+            request.quickPiece?.let { q ->
+                append("- ${q.generalKey} FIJO (foto nueva): ${q.specific}, color ${colorLabelByHex[q.color] ?: q.color}")
+                if (!q.fit.isNullOrBlank()) append(", fit ${q.fit}")
+                append(". Para el slot ${q.generalKey} devuelve null porque ya lo ocupa esta foto.\n")
+            }
+        }
+
+        val systemPrompt = """
+            Eres un estilista de moda personal experto. Arma un outfit coherente eligiendo prendas reales del armario JSON del usuario.
+            Reglas estrictas:
+            1. Responde ÚNICAMENTE con un objeto JSON válido.
+            2. Usa SOLO IDs numéricos existentes en el inventario del usuario para el grupo correcto (SUPERIOR, INFERIOR, CALZADO, ACCESORIO), o null si no hay prendas en ese grupo.
+            3. Respeta las piezas FIJAS indicadas por el usuario (no cambies su ID; y si un grupo lo ocupa una foto nueva, pon null en ese grupo).
+            4. Toda la explicación y tips van en español natural, directo y útil.
+        """.trimIndent()
+
+        val userPrompt = """
+            Ocasión: ${request.occasion.label} (${request.occasion.tagline})
+            Preferencia del usuario: ${request.stylePrompt.ifBlank { "ninguna adicional" }}
+            Variación solicitada #: ${request.variationSeed + 1} (si > 1, intenta combinar prendas distintas cuando haya opciones).
+            ${if (lockedDescription.isNotBlank()) "Piezas fijas:\n$lockedDescription" else ""}
+            Armario disponible (JSON):
+            $closetJson
+
+            Devuelve exactamente este JSON:
+            {
+              "title": "Título breve y con estilo (máx 40 chars)",
+              "superiorId": 123 o null,
+              "inferiorId": 456 o null,
+              "calzadoId": 789 o null,
+              "accesorioId": 101 o null,
+              "harmonyScore": 88,
+              "explanation": "Por qué combinan bien colores, fits y ocasión (1-2 frases)",
+              "stylingTip": "Tip concreto para llevar este look (1 frase)",
+              "missingPieceHint": "Si falta superior, inferior o calzado en el armario, sugiere qué añadir; si está completo, null"
+            }
+        """.trimIndent()
+
+        val chatResult = ollama.chatJson(
+            systemPrompt = systemPrompt,
+            userPrompt = userPrompt,
+            imageUri = request.quickPiece?.photoUri,
+            temperature = if (request.variationSeed > 0) 0.8 else 0.55,
+        )
+
+        return chatResult.fold(
+            onSuccess = { json ->
+                val byId = closet.associateBy { it.id }
+                val localBase by lazy {
+                    // Solo si Ollama omitió un slot obligatorio teniendo prendas disponibles
+                    null
+                }
+                fun resolveSlot(slot: GarmentGeneral, jsonKey: String): Garment? {
+                    if (quickSlot == slot) return null
+                    anchorMap[slot]?.let { return it }
+                    val rawId = if (json.isNull(jsonKey)) null else json.optLong(jsonKey, -1L).takeIf { it > 0L }
+                    val candidate = rawId?.let { byId[it] }?.takeIf { it.generalKey == slot.key }
+                    if (candidate != null) return candidate
+                    if (slot == GarmentGeneral.ACCESORIO) return null
+                    return closet.firstOrNull { it.generalKey == slot.key }
+                }
+
+                val sup = resolveSlot(GarmentGeneral.SUPERIOR, "superiorId")
+                val inf = resolveSlot(GarmentGeneral.INFERIOR, "inferiorId")
+                val cal = resolveSlot(GarmentGeneral.CALZADO, "calzadoId")
+                val acc = resolveSlot(GarmentGeneral.ACCESORIO, "accesorioId")
+
+                val score = json.optInt("harmonyScore", 88).coerceIn(60, 99)
+                val title = json.optString("title").trim().ifEmpty {
+                    "Look ${request.occasion.label}"
+                }.take(50)
+                val explanation = json.optString("explanation").trim().ifEmpty {
+                    "Combinación armada con Ollama (${cfg.modelName}) para ${request.occasion.label.lowercase()}."
+                }
+                val stylingTip = json.optString("stylingTip").trim().ifEmpty {
+                    "Cuida las proporciones y mantén los tonos neutros equilibrados."
+                }
+                val missing = if (json.isNull("missingPieceHint")) {
+                    null
+                } else {
+                    json.optString("missingPieceHint").trim().ifEmpty { null }
+                }
+
+                // Aviso automático si realmente falta algún slot clave
+                val realMissing = missing ?: run {
+                    val miss = buildList {
+                        if (sup == null && quickSlot != GarmentGeneral.SUPERIOR) add("prenda superior")
+                        if (inf == null && quickSlot != GarmentGeneral.INFERIOR) add("prenda inferior")
+                        if (cal == null && quickSlot != GarmentGeneral.CALZADO) add("calzado")
+                    }
+                    if (miss.isEmpty()) null
+                    else "Aún te falta ${miss.joinToString(" y ")} en tu armario para completar el look."
+                }
+
+                SuggestedOutfit(
+                    title = title,
+                    occasion = request.occasion,
+                    superior = sup,
+                    inferior = inf,
+                    calzado = cal,
+                    accesorio = acc,
+                    quickPiece = request.quickPiece,
+                    harmonyScore = score,
+                    explanation = explanation,
+                    stylingTip = stylingTip,
+                    missingPieceHint = realMissing,
+                    engineLabel = "Ollama · ${cfg.modelName}",
+                    isOllamaGenerated = true,
+                    fallbackNotice = null,
+                )
+            },
+            onFailure = { err ->
+                fallback.suggestOutfit(request, closet).copy(
+                    engineLabel = "Motor local (Ollama sin conexión)",
+                    isOllamaGenerated = false,
+                    fallbackNotice = err.message ?: "No se pudo conectar con Ollama.",
+                )
+            },
+        )
     }
 }

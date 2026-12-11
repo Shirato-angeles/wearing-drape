@@ -11,6 +11,7 @@ import com.wearingdrape.app.data.FilePhotoDataSource
 import com.wearingdrape.app.data.GarmentGeneral
 import com.wearingdrape.app.data.GarmentRepository
 import com.wearingdrape.app.data.GarmentValidationErrors
+import com.wearingdrape.app.data.GarmentVisionResult
 import com.wearingdrape.app.data.SaveResult
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -29,6 +30,8 @@ data class AddGarmentUiState(
     val photoUri: Uri? = null,
     val fieldErrors: GarmentValidationErrors = GarmentValidationErrors(),
     val generalChangeNotice: String? = null,
+    val isAnalyzingPhoto: Boolean = false,
+    val aiAnalysisNotice: String? = null,
     val isSaving: Boolean = false,
     val saveResult: SaveResult? = null,
 )
@@ -126,6 +129,39 @@ class AddGarmentViewModel(
     fun onClearPhoto() = _uiState.update {
         it.copy(photoUri = null, fieldErrors = it.fieldErrors.copy(photo = null))
     }
+
+    fun analyzePhotoWithOllama() {
+        val uri = _uiState.value.photoUri ?: return
+        if (_uiState.value.isAnalyzingPhoto) return
+        _uiState.update { it.copy(isAnalyzingPhoto = true, aiAnalysisNotice = null) }
+        viewModelScope.launch {
+            when (val res = repository.analyzePhotoWithOllama(uri)) {
+                is GarmentVisionResult.Ok -> {
+                    val s = res.suggestion
+                    _uiState.update { cur ->
+                        cur.copy(
+                            isAnalyzingPhoto = false,
+                            name = cur.name.ifBlank { s.name },
+                            generalKey = s.generalKey ?: cur.generalKey,
+                            specific = s.specific.ifBlank { cur.specific },
+                            color = s.color.ifBlank { cur.color },
+                            fit = s.fit.ifBlank { cur.fit },
+                            notes = cur.notes.ifBlank { s.notes },
+                            fieldErrors = GarmentValidationErrors(),
+                            aiAnalysisNotice = "Campos sugeridos con Ollama. Revísalos antes de guardar.",
+                        )
+                    }
+                }
+                is GarmentVisionResult.Error -> {
+                    _uiState.update {
+                        it.copy(isAnalyzingPhoto = false, aiAnalysisNotice = res.message)
+                    }
+                }
+            }
+        }
+    }
+
+    fun consumeAiAnalysisNotice() = _uiState.update { it.copy(aiAnalysisNotice = null) }
 
     fun consumeGeneralNotice() = _uiState.update { it.copy(generalChangeNotice = null) }
 

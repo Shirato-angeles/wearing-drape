@@ -61,6 +61,7 @@ class GarmentRepository(
     private val dao: GarmentDao,
     private val photos: FilePhotoDataSource,
     private val catalog: StaticCatalogDataSource = StaticCatalogDataSource(),
+    private val ollamaClient: OllamaClient? = null,
 ) {
     fun observeGarments(): Flow<List<Garment>> =
         dao.observeAll().map { list -> list.map { it.toGarment() } }
@@ -81,6 +82,15 @@ class GarmentRepository(
         photos.normalizeCameraCaptureIfNeeded(uri)
         return photos.validate(uri)
     }
+
+    /** Analiza la foto de una prenda con el modelo de visión configurado en Ollama. */
+    suspend fun analyzePhotoWithOllama(uri: Uri): GarmentVisionResult {
+        val client = ollamaClient
+            ?: return GarmentVisionResult.Error("Cliente de Ollama no inicializado.")
+        return client.analyzeGarmentPhoto(uri)
+    }
+
+    fun isOllamaEnabled(): Boolean = ollamaClient?.currentConfig()?.enabled == true
 
     suspend fun save(
         name: String,

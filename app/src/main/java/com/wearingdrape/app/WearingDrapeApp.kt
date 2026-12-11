@@ -6,6 +6,9 @@ import com.wearingdrape.app.data.AppDatabase
 import com.wearingdrape.app.data.FilePhotoDataSource
 import com.wearingdrape.app.data.GarmentRepository
 import com.wearingdrape.app.data.LocalStylistEngine
+import com.wearingdrape.app.data.OllamaClient
+import com.wearingdrape.app.data.OllamaSettingsDataSource
+import com.wearingdrape.app.data.OllamaStylistDataSource
 import com.wearingdrape.app.data.OutfitRepository
 import com.wearingdrape.app.data.StaticCatalogDataSource
 
@@ -24,11 +27,20 @@ class WearingDrapeApp : Application() {
         FilePhotoDataSource(this)
     }
 
+    private val ollamaSettings: OllamaSettingsDataSource by lazy {
+        OllamaSettingsDataSource(this)
+    }
+
+    private val ollamaClient: OllamaClient by lazy {
+        OllamaClient(this, ollamaSettings)
+    }
+
     val garmentRepository: GarmentRepository by lazy {
         GarmentRepository(
             dao = database.garmentDao(),
             photos = photoDataSource,
             catalog = StaticCatalogDataSource(),
+            ollamaClient = ollamaClient,
         )
     }
 
@@ -37,7 +49,12 @@ class WearingDrapeApp : Application() {
             outfitDao = database.outfitDao(),
             garmentDao = database.garmentDao(),
             photos = photoDataSource,
-            aiDataSource = LocalStylistEngine(),
+            aiDataSource = OllamaStylistDataSource(
+                ollama = ollamaClient,
+                fallback = LocalStylistEngine(),
+            ),
+            ollamaSettings = ollamaSettings,
+            ollamaClient = ollamaClient,
         )
     }
 }

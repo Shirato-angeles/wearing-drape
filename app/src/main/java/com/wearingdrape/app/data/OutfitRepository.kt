@@ -1,6 +1,7 @@
 package com.wearingdrape.app.data
 
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
 
 /** Outfit guardado hidratado con sus prendas actuales del closet (si aún existen). */
@@ -31,7 +32,20 @@ class OutfitRepository(
     private val garmentDao: GarmentDao,
     private val photos: FilePhotoDataSource,
     private val aiDataSource: OutfitAiDataSource = LocalStylistEngine(),
+    private val ollamaSettings: OllamaSettingsDataSource? = null,
+    private val ollamaClient: OllamaClient? = null,
 ) {
+    fun observeOllamaConfig(): StateFlow<OllamaConfig>? = ollamaSettings?.config
+
+    fun updateOllamaConfig(baseUrl: String, modelName: String, enabled: Boolean) {
+        ollamaSettings?.update(baseUrl, modelName, enabled)
+    }
+
+    suspend fun testOllamaConnection(baseUrl: String): OllamaConnectionResult {
+        val client = ollamaClient
+            ?: return OllamaConnectionResult.Failed("Cliente de Ollama no disponible.")
+        return client.listModels(baseUrl)
+    }
     fun observeOutfits(): Flow<List<SavedOutfit>> =
         combine(outfitDao.observeAll(), garmentDao.observeAll()) { outfits, garments ->
             val garmentMap = garments.associate { it.id to it.toGarment() }
